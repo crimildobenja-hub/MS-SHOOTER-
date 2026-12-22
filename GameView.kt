@@ -24,9 +24,9 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         Arma("AWM", 85f, 1.6f, 700f), Arma("Desert Eagle", 30f, 0.5f, 380f))
     private val modos = listOf("PÔR DO SOL", "NOITE COM FOGOS", "TEMPESTADE")
     private val locais = listOf(
-        Triple("MONTE CENTRAL", 2000f, 2000f), Triple("BAIXA", 900f, 900f), Triple("POLANA", 2000f, 650f),
-        Triple("MATOLA", 3100f, 900f), Triple("AEROPORTO", 3350f, 2000f), Triple("CATEMBE", 3100f, 3100f),
-        Triple("COSTA DO SOL", 2000f, 3350f), Triple("TOFO", 900f, 3100f), Triple("MAFALALA", 650f, 2000f))
+        Triple("MONTE CENTRAL", 1900f, 1450f), Triple("BAIXA", 2380f, 2730f), Triple("POLANA", 2940f, 1615f),
+        Triple("MATOLA", 1055f, 2775f), Triple("AEROPORTO", 950f, 640f), Triple("CATEMBE", 3375f, 3310f),
+        Triple("COSTA DO SOL", 930f, 1120f), Triple("TOFO", 1760f, 890f), Triple("MAFALALA", 745f, 1990f))
 
     private val paredes = ArrayList<RectF>()
     private val carros = ArrayList<RectF>()
@@ -37,6 +37,44 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fundoId = resources.getIdentifier("lobby", "drawable", context.packageName)
     private val fundo: Bitmap? = if (fundoId != 0) BitmapFactory.decodeResource(resources, fundoId) else null
+
+    // recortes do herói: em pé, de joelhos e versão dos bots (4 cores)
+    private val sprites: List<Bitmap> = fundo?.takeIf { it.height > it.width }?.let { f ->
+        val e = f.width / 1920f
+        fun recorte(i: Int, tom: Float): Bitmap {
+            val lw = (320 * e).toInt(); val lh = (640 * e).toInt()
+            val cor = IntArray(lw * lh); val mask = IntArray(lw * lh)
+            f.getPixels(cor, 0, lw, (i * 640 * e).toInt(), (1440 * e).toInt(), lw, lh)
+            f.getPixels(mask, 0, lw, ((i * 640 + 320) * e).toInt(), (1440 * e).toInt(), lw, lh)
+            val hsv = FloatArray(3)
+            for (n in cor.indices) {
+                var c = cor[n]
+                if (tom != 0f) {
+                    Color.colorToHSV(c, hsv)
+                    if (hsv[1] > 0.6f && (hsv[0] < 12f || hsv[0] > 340f)) {
+                        hsv[0] = (hsv[0] + tom) % 360f; c = Color.HSVToColor(hsv)
+                    }
+                }
+                val a = Color.red(mask[n])
+                cor[n] = (if (a < 20) 0 else a shl 24) or (c and 0xFFFFFF)
+            }
+            return Bitmap.createBitmap(cor, lw, lh, Bitmap.Config.ARGB_8888)
+        }
+        listOf(recorte(0, 0f), recorte(1, 0f), recorte(2, 220f), recorte(2, 120f), recorte(2, 285f), recorte(2, 45f))
+    } ?: emptyList()
+
+    private fun figura(c: Canvas, x: Float, y: Float, heroi: Boolean, baixo: Boolean, n: Int, passo: Float, olhaDireita: Boolean) {
+        if (sprites.isEmpty()) { boneco(c, x, y, heroi, baixo, n, passo); return }
+        val img = if (heroi) sprites[if (baixo) 1 else 0] else sprites[2 + n % 4]
+        val alt = if (!baixo) 124f else if (heroi) 170f else 96f
+        val larg = if (baixo && !heroi) 62f else alt / 2
+        c.save(); c.translate(x, y + 30 - abs(passo) * 5)
+        if (olhaDireita) c.scale(-1f, 1f)
+        c.rotate(passo * 4)
+        p.color = Color.WHITE; p.isFilterBitmap = true
+        c.drawBitmap(img, null, RectF(-larg / 2, -alt, larg / 2, 0f), p)
+        c.restore()
+    }
 
     @Volatile private var ativo = false
     private var linha: Thread? = null
@@ -62,8 +100,8 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             carros.add(RectF(cx - 40, cy - 20, cx + 50, cy + 25))
         }
         for (i in 0..11) {
-            val x = 2000 + cos(i * 0.52f) * 330
-            val y = 2000 + sin(i * 0.52f) * 330
+            val x = 1900 + cos(i * 0.52f) * 330
+            val y = 1450 + sin(i * 0.52f) * 330
             carros.add(RectF(x - 45, y - 18, x + 45, y + 18))
         }
     }
@@ -106,13 +144,13 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
     private fun comecar() {
         todos.clear(); tiros.clear(); avisos.clear()
         for (i in 0 until 50) {
-            val s = Soldado(if (i == 0) "CRIMILDO" else "BOT$i", 2000f, 2000f, if (i == 0) 3 else Random.nextInt(6))
+            val s = Soldado(if (i == 0) "CRIMILDO" else "BOT$i", 1900f, 1450f, if (i == 0) 3 else Random.nextInt(6))
             val a = Random.nextFloat() * 6.28f
             val r = 60 + Random.nextFloat() * 420
-            s.tx = 2000 + cos(a) * r; s.ty = 2000 + sin(a) * r
+            s.tx = 1900 + cos(a) * r; s.ty = 1450 + sin(a) * r
             todos.add(s)
         }
-        eu = todos[0]; eu.tx = 2000f; eu.ty = 2000f
+        eu = todos[0]; eu.tx = 1900f; eu.ty = 1450f
         zona = 2900f; relogio = 0f; movX = 0f; movY = 0f; joyId = -1; fogoId = -1
         fase = Fase.AVIAO
     }
@@ -132,7 +170,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         for (s in todos) {
             if (!s.vivo) continue
             s.recarga -= dt; s.salto -= dt
-            if (hypot(s.x - 2000, s.y - 2000) > zona) ferir(s, 6 * dt, "ZONA")
+            if (hypot(s.x - 1900, s.y - 1450) > zona) ferir(s, 6 * dt, "ZONA")
             if (s === eu) {
                 mover(s, movX, movY, if (s.agachado) 90f else 190f, dt)
                 if (fogoId != -1) disparar(s, alvo(s, armas[s.arma].alcance))
@@ -150,7 +188,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             val rival = perto ?: todos.filter { it.vivo && it !== s }.minByOrNull { hypot(it.x - s.x, it.y - s.y) } ?: return
             var a = atan2(rival.y - s.y, rival.x - s.x)
             if (perto != null) a += if (Random.nextBoolean()) 1.6f else -1.6f
-            if (hypot(s.x - 2000, s.y - 2000) > zona - 80) a = atan2(2000 - s.y, 2000 - s.x)
+            if (hypot(s.x - 1900, s.y - 1450) > zona - 80) a = atan2(1450 - s.y, 1900 - s.x)
             s.dx = cos(a); s.dy = sin(a)
             s.agachado = perto != null && Random.nextInt(5) == 0
             if (Random.nextInt(4) == 0) s.salto = 0.6f
@@ -229,12 +267,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         p.typeface = Typeface.DEFAULT_BOLD; c.drawText(t, x, y, p)
     }
 
-    private val arvores = List(420) {
-        val a = Random.nextFloat() * 6.28f
-        val r = 450 + Random.nextFloat() * 1350
-        Pair(2000 + cos(a) * r, 2000 + sin(a) * r)
-    }.filter { t -> casas.none { t.first > it.left - 50 && t.first < it.right + 50 && t.second > it.top - 50 && t.second < it.bottom + 50 } }
-
     private fun oval(c: Canvas, l: Float, t: Float, r: Float, b: Float, cor: Int) {
         p.color = cor; c.drawOval(l, t, r, b, p)
     }
@@ -283,36 +315,22 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         c.restore()
     }
 
-    private fun mapaBase(c: Canvas) {
-        bola(c, 2000f, 2000f, 2010f, 0xFF3FB8C9.toInt())
-        bola(c, 2000f, 2000f, 1950f, 0xFFEBD69A.toInt())
-        bola(c, 2000f, 2000f, 1860f, 0xFF4E9A45.toInt())
-        for (i in 0..40) bola(c, 2000 + cos(i * 2.4f) * i * 42, 2000 + sin(i * 2.4f) * i * 42, 130f, 0x3384C95A)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 90f; bola(c, 2000f, 2000f, 520f, 0xFF2F93B8.toInt())
-        p.strokeWidth = 70f; bola(c, 2000f, 2000f, 1150f, 0xFF6B6B70.toInt())
-        p.color = 0xFF6B6B70.toInt()
-        c.drawLine(850f, 2000f, 3150f, 2000f, p); c.drawLine(2000f, 850f, 2000f, 3150f, p)
-        p.style = Paint.Style.FILL
-        forma(c, 0xFF7B6F63.toInt(), 1650f, 2150f, 1850f, 1850f, 2000f, 1620f, 2180f, 1880f, 2380f, 2150f)
-        forma(c, 0xFFF1F5F8.toInt(), 1910f, 1760f, 2000f, 1620f, 2085f, 1745f, 2030f, 1725f, 1995f, 1785f, 1960f, 1730f)
+    private val chao: Bitmap? = fundo?.takeIf { it.height >= it.width * 2 }?.let { f ->
+        val e = f.width / 1920f
+        Bitmap.createBitmap(f, 0, (2080 * e).toInt(), (1920 * e).toInt(), (1920 * e).toInt())
     }
 
     private fun desenhar(c: Canvas) {
         if (fase == Fase.LOBBY) { lobby(c); return }
         if (fase == Fase.AVIAO && fundo != null) { arte(c, 1); hud(c); return }
-        val camX = if (fase == Fase.AVIAO) 2000f else eu.x
-        val camY = if (fase == Fase.AVIAO) 2000f else eu.y
-        val z = 1.25f
+        val camX = if (fase == Fase.AVIAO) 1900f else eu.x
+        val camY = if (fase == Fase.AVIAO) 1450f else eu.y
+        val z = 1.05f
         c.drawColor(0xFF14679A.toInt())
         c.save(); c.translate(w / 2, 360f); c.scale(z, z); c.translate(-camX, -camY)
         fun perto(x: Float, y: Float) = abs(x - camX) < w / 2 + 120 && abs(y - camY) < 420
-        mapaBase(c)
-        arvores.filter { perto(it.first, it.second) }.forEach { (x, y) ->
-            oval(c, x - 24, y + 8, x + 34, y + 30, 0x44000000)
-            ret(c, x - 5, y - 5, x + 5, y + 20, 0xFF6B4226.toInt())
-            bola(c, x, y - 18, 28f, 0xFF1F6B32.toInt()); bola(c, x - 7, y - 25, 18f, 0xFF35924A.toInt())
-        }
+        p.color = Color.WHITE; p.isFilterBitmap = true
+        chao?.let { c.drawBitmap(it, null, RectF(0f, 0f, 4000f, 4000f), p) }
         casas.forEach {
             ret(c, it.left, it.top, it.right, it.bottom, 0xFFC99E6E.toInt())
             for (i in 1..5) ret(c, it.left, it.top + i * 25, it.right, it.top + i * 25 + 2, 0xFFAD8256.toInt())
@@ -337,16 +355,13 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             val anda = if (s === eu) movX != 0f || movY != 0f else true
             oval(c, s.x - 18, s.y + 22, s.x + 18, s.y + 34, 0x55000000)
             if (ajoelhado) for (i in 0..5) bola(c, s.x - 30 + i * 12, s.y + 28, 6 + relogio * 14, 0x66D2BE96)
-            boneco(c, s.x, s.y - alto, s === eu, s.agachado || ajoelhado, n, if (anda) sin(tempo * 12 + n) else 0f)
+            figura(c, s.x, s.y - alto, s === eu, s.agachado || ajoelhado, n, if (anda) sin(tempo * 12 + n) else 0f, s.ax > 0)
             if (fase == Fase.QUEDA) {
                 p.color = if (s === eu) 0xFFD62839.toInt() else 0xFF333845.toInt()
-                c.drawArc(s.x - 45, s.y - alto - 115, s.x + 45, s.y - alto - 55, 180f, 180f, true, p)
+                c.drawArc(s.x - 45, s.y - alto - 155, s.x + 45, s.y - alto - 95, 180f, 180f, true, p)
             } else {
-                c.save(); c.translate(s.x, s.y); c.rotate(atan2(s.ay, s.ax) * 57.3f)
-                caixa(c, 4f, -4f, 36f, 4f, 2f, 0xFF15161A.toInt()); ret(c, 14f, 3f, 20f, 12f, 0xFF15161A.toInt())
-                c.restore()
-                caixa(c, s.x - 22, s.y - 68, s.x + 22, s.y - 61, 3f, 0xAA000000.toInt())
-                caixa(c, s.x - 21, s.y - 67, s.x - 21 + s.vida * 0.42f, s.y - 62, 2f, if (s === eu) 0xFF4CE05A.toInt() else 0xFFFF4B55.toInt())
+                caixa(c, s.x - 22, s.y - 108, s.x + 22, s.y - 101, 3f, 0xAA000000.toInt())
+                caixa(c, s.x - 21, s.y - 107, s.x - 21 + s.vida * 0.42f, s.y - 102, 2f, if (s === eu) 0xFF4CE05A.toInt() else 0xFFFF4B55.toInt())
             }
         }
         p.strokeWidth = 4f
@@ -355,7 +370,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             bola(c, it.x2, it.y2, 6f, 0xFFFF9F1C.toInt())
         }
         p.style = Paint.Style.STROKE; p.strokeWidth = 12f
-        bola(c, 2000f, 2000f, zona, 0xCC508CFF.toInt())
+        bola(c, 1900f, 1450f, zona, 0xCC508CFF.toInt())
         p.style = Paint.Style.FILL
         c.restore()
         ceu(c)
@@ -363,7 +378,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
     }
 
     private fun ceu(c: Canvas) {
-        if (modo == 0) bola(c, w - 180, 130f, 55f, Color.argb(170, 255, 170, 50))
+        if (modo == 0) bola(c, w / 2 + 220, 100f, 55f, Color.argb(170, 255, 170, 50))
         if (modo == 1) {
             bola(c, w - 180, 130f, 40f, Color.rgb(245, 245, 220))
             val cores = listOf(Color.RED, Color.YELLOW, Color.BLUE, Color.MAGENTA)
@@ -416,39 +431,41 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         caixa(c, w / 2 - 190, 650f, w / 2 + 190, 708f, 14f, 0xCC101014.toInt())
         texto(c, armas[eu.arma].nome, w / 2, 678f, 24f)
         ret(c, w / 2 - 170, 688f, w / 2 - 170 + eu.vida.coerceAtLeast(0f) * 3.4f, 700f, 0xFF4CE05A.toInt())
-        val mx = w - 130
-        bola(c, mx, 150f, 82f, 0xDD14679A.toInt()); bola(c, mx, 150f, 76f, 0xDD4E9A45.toInt())
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3f
-        bola(c, mx, 150f, min(80f, zona * 0.04f), Color.WHITE)
+        val mx = w - 190
+        val my = 70f
+        p.color = Color.WHITE
+        ret(c, mx - 3, my - 3, mx + 163, my + 163, Color.WHITE)
+        chao?.let { c.drawBitmap(it, null, RectF(mx, my, mx + 160, my + 160), p) }
+        c.save(); c.clipRect(mx, my, mx + 160, my + 160)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f
+        bola(c, mx + 1900 * 0.04f, my + 1450 * 0.04f, zona * 0.04f, Color.WHITE)
         p.style = Paint.Style.FILL
-        bola(c, mx + (eu.x - 2000) * 0.04f, 150 + (eu.y - 2000) * 0.04f, 6f, Color.YELLOW)
+        bola(c, mx + eu.x * 0.04f, my + eu.y * 0.04f, 5f, Color.YELLOW)
+        c.restore()
     }
 
     private fun arte(c: Canvas, n: Int) {
         val f = fundo ?: return
-        val meia = f.height / 2
-        val larg = min(f.width.toFloat(), meia * w / 720)
-        val x = ((f.width - larg) / 2).toInt()
+        val meia = f.width * 720 / 1920
+        val arteW = f.width * 1280 / 1920
+        val larg = min(arteW.toFloat(), meia * w / 720)
+        val x = ((arteW - larg) / 2).toInt()
         c.drawBitmap(f, Rect(x, n * meia, x + larg.toInt(), (n + 1) * meia), RectF(0f, 0f, w, 720f), p)
     }
 
     private fun lobby(c: Canvas) {
         c.drawColor(0xFF23103A.toInt())
-        if (fundo != null) arte(c, 0)
-        else boneco(c, w / 2, 440f, true, false, 0, 0f)
-        caixa(c, w - 450, 30f, w - 20, 170f, 18f, 0xB3100818.toInt())
-        texto(c, "CREATOR CRIMILDO", w - 235, 90f, 38f, 0xFFFF5A6E.toInt())
-        texto(c, "MAPUTO • MOÇAMBIQUE", w - 235, 140f, 26f)
-        val x = 30f
-        ret(c, x, 30f, x + 150, 62f, 0xFF009664.toInt())
-        ret(c, x, 64f, x + 150, 96f, Color.BLACK)
-        ret(c, x, 98f, x + 150, 130f, 0xFFFFD200.toInt())
-        forma(c, 0xFFD21428.toInt(), x, 30f, x + 70, 80f, x, 130f)
-        texto(c, "★", x + 24, 91f, 34f, Color.YELLOW)
-        caixa(c, 40f, 580f, 420f, 660f, 18f, 0xE65A2896.toInt())
-        texto(c, "QUEDA: ${modos[modo]}", 230f, 630f, 26f)
-        caixa(c, w - 420, 560f, w - 40, 670f, 22f, 0xFFFFCD00.toInt())
-        texto(c, "START", w - 230, 638f, 60f, Color.BLACK)
+        val f = fundo
+        if (f != null) {
+            p.color = Color.WHITE; p.isFilterBitmap = true
+            c.drawBitmap(f, Rect(0, 0, f.width * 1280 / 1920, f.width * 720 / 1920), RectF(0f, 0f, w, 720f), p)
+        } else {
+            caixa(c, w * 0.64f, 180f, w * 0.83f, 264f, 16f, 0xFFFFCD00.toInt())
+            texto(c, "START", w * 0.735f, 240f, 50f, Color.BLACK)
+        }
+        caixa(c, w * 0.64f, 267f, w * 0.83f, 320f, 8f, 0xFFFFC21A.toInt())
+        texto(c, modos[modo], w * 0.735f, 291f, 21f, Color.BLACK)
+        texto(c, "toca para mudar • 50 jogadores", w * 0.735f, 312f, 14f, Color.BLACK)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean = synchronized(todos) {
@@ -459,8 +476,10 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (fase == Fase.LOBBY) {
-                    if (y > 540 && x < 440) modo = (modo + 1) % 3
-                    if (y > 540 && x > w - 440) comecar()
+                    if (x > w * 0.63f && x < w * 0.84f) {
+                        if (y > 175 && y < 265) comecar()
+                        else if (y >= 265 && y < 335) modo = (modo + 1) % 3
+                    }
                 } else if (fase == Fase.FIM) fase = Fase.LOBBY
                 else if (x < w / 2) { joyId = id; joyX = x; joyY = y }
                 else if (hypot(x - (w - 130), y - 560) < 75) fogoId = id
