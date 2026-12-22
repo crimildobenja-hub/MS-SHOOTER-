@@ -92,13 +92,13 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             val dt = min((agora - antes) / 1e9f, 0.05f)
             antes = agora
             if (!holder.surface.isValid) { Thread.sleep(16); continue }
-            val c = holder.lockCanvas() ?: continue
+            val c = holder.surface.lockHardwareCanvas() ?: continue
             synchronized(todos) {
                 u = height / 720f; w = width / u
                 atualizar(dt)
                 c.save(); c.scale(u, u); desenhar(c); c.restore()
             }
-            holder.unlockCanvasAndPost(c)
+            holder.surface.unlockCanvasAndPost(c)
             Thread.sleep(8)
         }
     }
@@ -229,67 +229,133 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         p.typeface = Typeface.DEFAULT_BOLD; c.drawText(t, x, y, p)
     }
 
-    private fun boneco(c: Canvas, x: Float, y: Float, k: Float, heroi: Boolean, baixo: Boolean) {
-        c.save(); c.translate(x, y); c.scale(k, k * if (baixo) 0.75f else 1f)
-        ret(c, -10f, 8f, -2f, 26f, Color.BLACK); ret(c, 2f, 8f, 10f, 26f, Color.BLACK)
-        ret(c, -13f, -10f, 13f, 12f, if (heroi) Color.rgb(25, 25, 28) else Color.rgb(60, 80, 130))
-        ret(c, -3f, -10f, 3f, 12f, if (heroi) Color.rgb(200, 30, 40) else Color.LTGRAY)
-        bola(c, 0f, -20f, 11f, Color.rgb(190, 135, 95))
-        p.color = Color.rgb(15, 10, 10)
-        for (i in -2..2) {
-            val h = Path()
-            h.moveTo(i * 5f - 6, -24f); h.lineTo(i * 8f, -44f + abs(i) * 3); h.lineTo(i * 5f + 6, -24f)
-            c.drawPath(h, p)
+    private val arvores = List(420) {
+        val a = Random.nextFloat() * 6.28f
+        val r = 450 + Random.nextFloat() * 1350
+        Pair(2000 + cos(a) * r, 2000 + sin(a) * r)
+    }.filter { t -> casas.none { t.first > it.left - 50 && t.first < it.right + 50 && t.second > it.top - 50 && t.second < it.bottom + 50 } }
+
+    private fun oval(c: Canvas, l: Float, t: Float, r: Float, b: Float, cor: Int) {
+        p.color = cor; c.drawOval(l, t, r, b, p)
+    }
+    private fun caixa(c: Canvas, l: Float, t: Float, r: Float, b: Float, raio: Float, cor: Int) {
+        p.color = cor; c.drawRoundRect(l, t, r, b, raio, raio, p)
+    }
+    private fun forma(c: Canvas, cor: Int, vararg v: Float) {
+        val f = Path(); f.moveTo(v[0], v[1])
+        for (i in 2 until v.size step 2) f.lineTo(v[i], v[i + 1])
+        f.close(); p.color = cor; c.drawPath(f, p)
+    }
+
+    private fun boneco(c: Canvas, x: Float, y: Float, heroi: Boolean, baixo: Boolean, n: Int, passo: Float) {
+        val roupas = intArrayOf(0xFF2E6FD8.toInt(), 0xFF8E44AD.toInt(), 0xFF1E9E75.toInt(), 0xFFE67E22.toInt(), 0xFF5D6D7E.toInt())
+        val cabelos = intArrayOf(0xFFECEFF1.toInt(), 0xFF6D3B1F.toInt(), 0xFFE84393.toInt(), 0xFF22252A.toInt(), 0xFFF4C542.toInt())
+        val roupa = if (heroi) 0xFF1B1B20.toInt() else roupas[n % 5]
+        val cabelo = if (heroi) 0xFF121014.toInt() else cabelos[(n / 5) % 5]
+        val linha = 0xFF0A0A0C.toInt()
+        val vermelho = 0xFFD62839.toInt()
+        c.save(); c.translate(x, y); if (baixo) c.scale(1f, 0.78f)
+        for (lado in listOf(-1f, 1f)) {
+            val h = passo * lado * 4
+            caixa(c, lado * 7 - 5, 8f, lado * 7 + 5, 26f + h, 4f, linha)
+            caixa(c, lado * 7 - 7, 22f + h, lado * 7 + 7, 29f + h, 3f, if (heroi) vermelho else Color.WHITE)
         }
-        ret(c, -6f, -21f, -2f, -18f, Color.BLACK); ret(c, 2f, -21f, 6f, -18f, Color.BLACK)
+        caixa(c, -16f, -12f, 16f, 14f, 8f, linha)
+        caixa(c, -14f, -10f, 14f, 12f, 7f, roupa)
+        forma(c, Color.WHITE, -6f, -10f, 6f, -10f, 0f, 6f)
+        if (heroi) { ret(c, -13f, -8f, -9f, 12f, vermelho); ret(c, 9f, -8f, 13f, 12f, vermelho) }
+        bola(c, 0f, -24f, 16f, linha); bola(c, 0f, -24f, 14.5f, 0xFFD39A72.toInt())
+        for (lado in listOf(-1f, 1f)) {
+            oval(c, lado * 6 - 4, -26f, lado * 6 + 4, -18f, Color.WHITE)
+            bola(c, lado * 6, -22f, 2.6f, if (heroi) linha else roupa)
+            bola(c, lado * 6 - 1, -23f, 0.9f, Color.WHITE)
+        }
+        forma(c, cabelo, -17f, -22f, -25f, -36f, -14f, -37f, -17f, -50f, -5f, -43f, 1f, -56f,
+            7f, -43f, 19f, -49f, 15f, -36f, 25f, -34f, 17f, -22f, 10f, -31f, 5f, -26f, -1f, -33f, -8f, -27f, -11f, -32f)
         if (heroi) {   // dragãozinho branco no ombro
-            bola(c, 15f, -9f, 7f, Color.WHITE); bola(c, 18f, -18f, 6f, Color.WHITE)
-            bola(c, 20f, -19f, 1.5f, Color.BLUE); ret(c, 20f, -10f, 30f, -6f, Color.WHITE)
+            forma(c, 0xFFE8DCD5.toInt(), 20f, -10f, 40f, -30f, 34f, -8f)
+            oval(c, 11f, -14f, 29f, 5f, Color.WHITE)
+            bola(c, 20f, -20f, 9f, Color.WHITE)
+            forma(c, 0xFFD9C7A8.toInt(), 17f, -27f, 15f, -38f, 22f, -28f)
+            forma(c, 0xFFD9C7A8.toInt(), 23f, -27f, 30f, -36f, 28f, -23f)
+            bola(c, 18f, -21f, 2.6f, 0xFF29A8E0.toInt()); bola(c, 24f, -21f, 2.6f, 0xFF29A8E0.toInt())
         }
         c.restore()
     }
 
+    private fun mapaBase(c: Canvas) {
+        bola(c, 2000f, 2000f, 2010f, 0xFF3FB8C9.toInt())
+        bola(c, 2000f, 2000f, 1950f, 0xFFEBD69A.toInt())
+        bola(c, 2000f, 2000f, 1860f, 0xFF4E9A45.toInt())
+        for (i in 0..40) bola(c, 2000 + cos(i * 2.4f) * i * 42, 2000 + sin(i * 2.4f) * i * 42, 130f, 0x3384C95A)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 90f; bola(c, 2000f, 2000f, 520f, 0xFF2F93B8.toInt())
+        p.strokeWidth = 70f; bola(c, 2000f, 2000f, 1150f, 0xFF6B6B70.toInt())
+        p.color = 0xFF6B6B70.toInt()
+        c.drawLine(850f, 2000f, 3150f, 2000f, p); c.drawLine(2000f, 850f, 2000f, 3150f, p)
+        p.style = Paint.Style.FILL
+        forma(c, 0xFF7B6F63.toInt(), 1650f, 2150f, 1850f, 1850f, 2000f, 1620f, 2180f, 1880f, 2380f, 2150f)
+        forma(c, 0xFFF1F5F8.toInt(), 1910f, 1760f, 2000f, 1620f, 2085f, 1745f, 2030f, 1725f, 1995f, 1785f, 1960f, 1730f)
+    }
+
     private fun desenhar(c: Canvas) {
         if (fase == Fase.LOBBY) { lobby(c); return }
+        if (fase == Fase.AVIAO && fundo != null) { arte(c, 1); hud(c); return }
         val camX = if (fase == Fase.AVIAO) 2000f else eu.x
         val camY = if (fase == Fase.AVIAO) 2000f else eu.y
-        c.drawColor(Color.rgb(20, 90, 140))
-        c.save(); c.translate(w / 2 - camX, 360 - camY)
-        bola(c, 2000f, 2000f, 1960f, Color.rgb(225, 200, 140))
-        bola(c, 2000f, 2000f, 1880f, Color.rgb(65, 135, 60))
-        bola(c, 2000f, 2000f, 260f, Color.rgb(110, 105, 100))
-        bola(c, 2000f, 2000f, 90f, Color.rgb(225, 230, 235))
-        casas.forEach { ret(c, it.left, it.top, it.right, it.bottom, Color.rgb(165, 125, 90)) }
-        paredes.forEach { ret(c, it.left, it.top, it.right, it.bottom, Color.rgb(90, 55, 40)) }
-        carros.forEach { ret(c, it.left, it.top, it.right, it.bottom, Color.rgb(170, 45, 45)) }
-        // luz do modo de queda
-        val luz = listOf(Color.argb(60, 255, 140, 0), Color.argb(130, 5, 5, 45), Color.argb(120, 10, 25, 45))[modo]
-        ret(c, 0f, 0f, 4000f, 4000f, luz)
-        if (modo > 0) casas.forEach {
-            ret(c, it.left + 25, it.top + 40, it.left + 50, it.top + 65, Color.rgb(255, 215, 80))
-            if (modo == 2) ret(c, it.left + 25, it.bottom + 10, it.left + 50, it.bottom + 60, Color.argb(60, 255, 215, 80))
+        val z = 1.25f
+        c.drawColor(0xFF14679A.toInt())
+        c.save(); c.translate(w / 2, 360f); c.scale(z, z); c.translate(-camX, -camY)
+        fun perto(x: Float, y: Float) = abs(x - camX) < w / 2 + 120 && abs(y - camY) < 420
+        mapaBase(c)
+        arvores.filter { perto(it.first, it.second) }.forEach { (x, y) ->
+            oval(c, x - 24, y + 8, x + 34, y + 30, 0x44000000)
+            ret(c, x - 5, y - 5, x + 5, y + 20, 0xFF6B4226.toInt())
+            bola(c, x, y - 18, 28f, 0xFF1F6B32.toInt()); bola(c, x - 7, y - 25, 18f, 0xFF35924A.toInt())
         }
-        locais.forEach { texto(c, it.first, it.second, it.third - 230, 34f) }
-        if (fase != Fase.AVIAO) for (s in todos) {
-            if (!s.vivo) continue
+        casas.forEach {
+            ret(c, it.left, it.top, it.right, it.bottom, 0xFFC99E6E.toInt())
+            for (i in 1..5) ret(c, it.left, it.top + i * 25, it.right, it.top + i * 25 + 2, 0xFFAD8256.toInt())
+        }
+        paredes.forEach {
+            ret(c, it.left, it.top, it.right, it.bottom, 0xFF5A3A2A.toInt())
+            ret(c, it.left + 2, it.top + 2, it.right - 2, it.top + 5, 0xFFD8B48A.toInt())
+        }
+        carros.forEach {
+            oval(c, it.left, it.bottom - 8, it.right + 12, it.bottom + 12, 0x55000000)
+            caixa(c, it.left, it.top, it.right, it.bottom, 14f, 0xFFC0392B.toInt())
+            caixa(c, it.left + 22, it.top + 6, it.right - 22, it.bottom - 6, 6f, 0xFF9FD8EF.toInt())
+            bola(c, it.left + 18, it.bottom, 9f, Color.BLACK); bola(c, it.right - 18, it.bottom, 9f, Color.BLACK)
+        }
+        ret(c, 0f, 0f, 4000f, 4000f, intArrayOf(0x2EFF8C00, 0x7805052D, 0x660A192D)[modo])
+        if (modo > 0) casas.forEach { ret(c, it.left + 25, it.top + 40, it.left + 50, it.top + 65, 0xFFFFD750.toInt()) }
+        locais.forEach { texto(c, it.first, it.second, it.third - 230, 30f) }
+        if (fase != Fase.AVIAO) todos.forEachIndexed { n, s ->
+            if (!s.vivo || !perto(s.x, s.y)) return@forEachIndexed
             val ajoelhado = fase == Fase.JOGO && relogio < 0.8f
             val alto = if (fase == Fase.QUEDA) (4 - relogio) * 60 else if (s.salto > 0) sin(s.salto / 0.6f * 3.14f) * 25 else 0f
-            bola(c, s.x, s.y + 24, 13f, Color.argb(80, 0, 0, 0))
-            if (ajoelhado) for (i in 0..5) bola(c, s.x - 30 + i * 12, s.y + 24, 6 + relogio * 14, Color.argb(90, 210, 190, 150))
-            boneco(c, s.x, s.y - alto, 1f, s === eu, s.agachado || ajoelhado)
+            val anda = if (s === eu) movX != 0f || movY != 0f else true
+            oval(c, s.x - 18, s.y + 22, s.x + 18, s.y + 34, 0x55000000)
+            if (ajoelhado) for (i in 0..5) bola(c, s.x - 30 + i * 12, s.y + 28, 6 + relogio * 14, 0x66D2BE96)
+            boneco(c, s.x, s.y - alto, s === eu, s.agachado || ajoelhado, n, if (anda) sin(tempo * 12 + n) else 0f)
             if (fase == Fase.QUEDA) {
-                p.color = Color.rgb(190, 30, 40)
-                c.drawArc(s.x - 35, s.y - alto - 85, s.x + 35, s.y - alto - 35, 180f, 180f, true, p)
+                p.color = if (s === eu) 0xFFD62839.toInt() else 0xFF333845.toInt()
+                c.drawArc(s.x - 45, s.y - alto - 115, s.x + 45, s.y - alto - 55, 180f, 180f, true, p)
             } else {
-                p.strokeWidth = 6f; p.color = Color.DKGRAY
-                c.drawLine(s.x, s.y, s.x + s.ax * 28, s.y + s.ay * 28, p)
-                ret(c, s.x - 20, s.y - 54, s.x - 20 + s.vida * 0.4f, s.y - 49, if (s === eu) Color.GREEN else Color.RED)
+                c.save(); c.translate(s.x, s.y); c.rotate(atan2(s.ay, s.ax) * 57.3f)
+                caixa(c, 4f, -4f, 36f, 4f, 2f, 0xFF15161A.toInt()); ret(c, 14f, 3f, 20f, 12f, 0xFF15161A.toInt())
+                c.restore()
+                caixa(c, s.x - 22, s.y - 68, s.x + 22, s.y - 61, 3f, 0xAA000000.toInt())
+                caixa(c, s.x - 21, s.y - 67, s.x - 21 + s.vida * 0.42f, s.y - 62, 2f, if (s === eu) 0xFF4CE05A.toInt() else 0xFFFF4B55.toInt())
             }
         }
-        p.strokeWidth = 3f; p.color = Color.YELLOW
-        tiros.forEach { c.drawLine(it.x1, it.y1, it.x2, it.y2, p) }
+        p.strokeWidth = 4f
+        tiros.forEach {
+            p.color = 0xFFFFE066.toInt(); c.drawLine(it.x1, it.y1, it.x2, it.y2, p)
+            bola(c, it.x2, it.y2, 6f, 0xFFFF9F1C.toInt())
+        }
         p.style = Paint.Style.STROKE; p.strokeWidth = 12f
-        bola(c, 2000f, 2000f, zona, Color.argb(200, 80, 140, 255))
+        bola(c, 2000f, 2000f, zona, 0xCC508CFF.toInt())
         p.style = Paint.Style.FILL
         c.restore()
         ceu(c)
@@ -322,7 +388,8 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
         avisos.forEachIndexed { i, a -> texto(c, a.first, 190f, 40f + i * 28, 22f) }
         if (fase == Fase.AVIAO) {
             val x = relogio / 3.5f * w
-            ret(c, x - 90, 200f, x + 90, 240f, Color.LTGRAY); ret(c, x - 20, 140f, x + 20, 300f, Color.GRAY)
+            if (fundo == null) ret(c, x - 90, 200f, x + 90, 240f, Color.LTGRAY)
+            ret(c, 0f, 325f, w, 380f, 0x99000000.toInt())
             texto(c, "AVIÃO CG-07 • ${modos[modo]}", w / 2, 360f, 40f)
         }
         if (fase == Fase.JOGO) {
@@ -330,7 +397,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
             bola(c, 170 + movX * 60, 560 + movY * 60, 35f, Color.argb(150, 255, 255, 255))
             botao(c, w - 130, 560f, "FOGO"); botao(c, w - 280, 620f, "SALTAR")
             botao(c, w - 280, 480f, "BAIXAR"); botao(c, w - 130, 400f, "ARMA")
-            texto(c, "${armas[eu.arma].nome}  •  VIDA ${eu.vida.toInt()}", w / 2, 690f, 28f)
+            barraEMapa(c)
         }
         if (fase == Fase.FIM) {
             ret(c, 0f, 0f, w, 720f, Color.argb(170, 0, 0, 0))
@@ -341,26 +408,46 @@ class GameView(context: Context) : SurfaceView(context), Runnable {
     }
 
     private fun botao(c: Canvas, x: Float, y: Float, t: String) {
-        bola(c, x, y, 62f, Color.argb(130, 200, 30, 40)); texto(c, t, x, y + 8, 22f)
+        bola(c, x, y, 64f, 0xCCFFFFFF.toInt()); bola(c, x, y, 60f, 0xD916121C.toInt())
+        texto(c, t, x, y + 8, 22f)
+    }
+
+    private fun barraEMapa(c: Canvas) {
+        caixa(c, w / 2 - 190, 650f, w / 2 + 190, 708f, 14f, 0xCC101014.toInt())
+        texto(c, armas[eu.arma].nome, w / 2, 678f, 24f)
+        ret(c, w / 2 - 170, 688f, w / 2 - 170 + eu.vida.coerceAtLeast(0f) * 3.4f, 700f, 0xFF4CE05A.toInt())
+        val mx = w - 130
+        bola(c, mx, 150f, 82f, 0xDD14679A.toInt()); bola(c, mx, 150f, 76f, 0xDD4E9A45.toInt())
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3f
+        bola(c, mx, 150f, min(80f, zona * 0.04f), Color.WHITE)
+        p.style = Paint.Style.FILL
+        bola(c, mx + (eu.x - 2000) * 0.04f, 150 + (eu.y - 2000) * 0.04f, 6f, Color.YELLOW)
+    }
+
+    private fun arte(c: Canvas, n: Int) {
+        val f = fundo ?: return
+        val meia = f.height / 2
+        val larg = min(f.width.toFloat(), meia * w / 720)
+        val x = ((f.width - larg) / 2).toInt()
+        c.drawBitmap(f, Rect(x, n * meia, x + larg.toInt(), (n + 1) * meia), RectF(0f, 0f, w, 720f), p)
     }
 
     private fun lobby(c: Canvas) {
-        c.drawColor(Color.rgb(35, 15, 55))
-        if (fundo != null) c.drawBitmap(fundo, null, RectF(0f, 0f, w, 720f), p)
-        else boneco(c, w / 2, 440f, 6f, true, false)
-        texto(c, "CREATOR CRIMILDO", 300f, 90f, 46f, Color.rgb(255, 90, 110))
-        texto(c, "MAPUTO • MOÇAMBIQUE", 300f, 135f, 28f)
-        // bandeira de Moçambique (simplificada)
-        val x = w - 280
-        ret(c, x, 40f, x + 220, 87f, Color.rgb(0, 150, 100))
-        ret(c, x, 90f, x + 220, 130f, Color.BLACK)
-        ret(c, x, 133f, x + 220, 180f, Color.rgb(255, 210, 0))
-        val t = Path(); t.moveTo(x, 40f); t.lineTo(x + 100, 110f); t.lineTo(x, 180f)
-        p.color = Color.rgb(210, 20, 40); c.drawPath(t, p)
-        texto(c, "★", x + 34, 125f, 48f, Color.YELLOW)
-        ret(c, 40f, 580f, 420f, 660f, Color.argb(220, 90, 40, 150))
+        c.drawColor(0xFF23103A.toInt())
+        if (fundo != null) arte(c, 0)
+        else boneco(c, w / 2, 440f, true, false, 0, 0f)
+        caixa(c, w - 450, 30f, w - 20, 170f, 18f, 0xB3100818.toInt())
+        texto(c, "CREATOR CRIMILDO", w - 235, 90f, 38f, 0xFFFF5A6E.toInt())
+        texto(c, "MAPUTO • MOÇAMBIQUE", w - 235, 140f, 26f)
+        val x = 30f
+        ret(c, x, 30f, x + 150, 62f, 0xFF009664.toInt())
+        ret(c, x, 64f, x + 150, 96f, Color.BLACK)
+        ret(c, x, 98f, x + 150, 130f, 0xFFFFD200.toInt())
+        forma(c, 0xFFD21428.toInt(), x, 30f, x + 70, 80f, x, 130f)
+        texto(c, "★", x + 24, 91f, 34f, Color.YELLOW)
+        caixa(c, 40f, 580f, 420f, 660f, 18f, 0xE65A2896.toInt())
         texto(c, "QUEDA: ${modos[modo]}", 230f, 630f, 26f)
-        ret(c, w - 420, 560f, w - 40, 670f, Color.rgb(255, 205, 0))
+        caixa(c, w - 420, 560f, w - 40, 670f, 22f, 0xFFFFCD00.toInt())
         texto(c, "START", w - 230, 638f, 60f, Color.BLACK)
     }
 
